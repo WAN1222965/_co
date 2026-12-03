@@ -35,6 +35,103 @@
 | `Memory` | `init`, `peek`, `poke`, `alloc`, `deAlloc` | Heap 從 2048 開始；`alloc` 使用 first-fit，足夠大時分割區塊；`deAlloc` 將區塊插回 free list；heap overflow 回傳 `Sys.error(6)`。 |
 | `Sys` | `init`, `halt`, `wait`, `error` | `init` 依序初始化 OS 類別後呼叫 `Main.main()`，結束進入 `halt`；`error` 印出 `ERR<code>` 後停機。 |
 
+## 各類別函式個別作用
+
+### Array
+
+| 函式 | 作用 |
+| --- | --- |
+| `new(size)` | 檢查 `size > 0`（否則 `Sys.error(2)`），向 `Memory.alloc` 取得記憶體，回傳陣列基底。 |
+| `dispose()` | 將陣列交還 `Memory.deAlloc` 回收。 |
+
+### Keyboard
+
+| 函式 | 作用 |
+| --- | --- |
+| `init()` | 預留的初始化入口，目前無需設定。 |
+| `keyPressed()` | 讀取鍵盤記憶體 `RAM[24576]`，回傳目前按下的字元（未按為 0）。 |
+| `readChar()` | 顯示游標方塊、等待按鍵按下並放開，回顯字元（換行/退格除外），回傳該字元。 |
+| `readLine(message)` | 先印出提示字串，逐字讀入（支援退格刪除與換行結束），回傳最多 64 字元的字串。 |
+| `readInt(message)` | 以 `readLine` 取得字串後呼叫 `intValue` 轉成整數並釋放字串。 |
+
+### Math
+
+| 函式 | 作用 |
+| --- | --- |
+| `init()` | 建立 `twoToThe` 位元表（2 的 0～15 次方），供其他函式取位元使用。 |
+| `bit(x, i)` | 回傳 `x` 第 `i` 位是否為 1。 |
+| `abs(x)` | 回傳絕對值。 |
+| `multiply(x, y)` | 以逐位測試 `y` 並累加移位後的 `x` 實作乘法。 |
+| `divide(x, y)` | 處理正負號後呼叫 `dividePos`；`y = 0` 時 `Sys.error(3)`。 |
+| `dividePos(x, y)` | 以遞迴與 `2*q*y` 比較計算非負除法商。 |
+| `sqrt(x)` | 由高位位元往下試探，找出不大於 `x` 的最大平方根；負數 `Sys.error(4)`。 |
+| `max(a, b)` | 回傳兩數較大者。 |
+| `min(a, b)` | 回傳兩數較小者。 |
+
+### Memory
+
+| 函式 | 作用 |
+| --- | --- |
+| `init()` | 將 heap 設在 2048，初始化 free list 的第一個區塊（length 14334）。 |
+| `peek(address)` | 直接讀取 `RAM[address]`。 |
+| `poke(address, value)` | 直接寫入 `RAM[address]`。 |
+| `alloc(size)` | first-fit 搜尋 free list，區塊夠大時分割，回傳可用區塊基底；找不到則 `Sys.error(6)`。 |
+| `deAlloc(o)` | 將物件區塊插回 free list 前端（未與相鄰區塊合併）。 |
+
+### Output
+
+| 函式 | 作用 |
+| --- | --- |
+| `initMap()` | 建立 `charMaps` 並逐一 `create` 各字元的 11×8 點陣（0～126）。 |
+| `create(index, ...)` | 為指定字元建立大小 11 的點陣陣列並存入 `charMaps`。 |
+| `getMap(c)` | 回傳字元點陣；超出 32～126 的字元改用 0（黑色方塊）。 |
+| `moveCursor(i, j)` | 將文字游標移到第 `i` 列第 `j` 行（範圍檢查，錯誤 `Sys.error(20)`）。 |
+| `printChar(c)` | 在游標處寫入字元點陣（依欄位奇偶合併高低位元組），處理換行(128)與退格(129)，並推進游標。 |
+| `printString(s)` | 逐字元呼叫 `printChar` 印出整個字串。 |
+| `printInt(i)` | 建立暫存字串、以 `setInt` 轉換後印出並釋放。 |
+| `println()` | 將游標移至下一列開頭，到底時回到第 0 列。 |
+| `backSpace()` | 游標退一格（必要時換到上一列末），並以空白清除該字元。 |
+
+### Screen
+
+| 函式 | 作用 |
+| --- | --- |
+| `init()` | 建立 `twoToThe` 位元遮罩、`rowOffset`（y×32）與 `div16`（x÷16）查表，設定螢幕基底 16384。 |
+| `clearScreen()` | 將 8192 個螢幕 word 全部寫 0 清空畫面。 |
+| `setColor(b)` | 設定後續繪圖為白（true）或黑（false）。 |
+| `drawPixel(x, y)` | 由查表算出位址與位元遮罩，read-modify-write 單一像素；座標越界 `Sys.error(7)`。 |
+| `drawLine(x1, y1, x2, y2)` | 以 Bresenham 方式畫線，水平/垂直線走特例；越界 `Sys.error(8)`。 |
+| `drawHorizontalLine(x1, x2, y)` | 整段水平線，對齊 16 位元時以 word 一次寫入加速。 |
+| `drawRectangle(x1, y1, x2, y2)` | 逐列呼叫 `drawHorizontalLine` 填滿矩形；參數不合法 `Sys.error(9)`。 |
+| `drawCircle(x, y, r)` | 以 `dx = sqrt(r² - dy²)` 逐列畫水平線逼近圓形；越界 `Sys.error(12)`、半徑不合法 `Sys.error(13)`。 |
+
+### String
+
+| 函式 | 作用 |
+| --- | --- |
+| `new(maxLength)` | 建立字串物件，必要時配置底層 `Array`；負長度 `Sys.error(14)`。 |
+| `dispose()` | 釋放底層陣列與字串物件本身。 |
+| `length()` | 回傳目前字串長度。 |
+| `charAt(j)` | 回傳第 `j` 個字元；索引越界 `Sys.error(15)`。 |
+| `setCharAt(j, c)` | 設定第 `j` 個字元；索引越界 `Sys.error(16)`。 |
+| `appendChar(c)` | 在字尾附加字元並回傳自身；已滿 `Sys.error(17)`。 |
+| `eraseLastChar()` | 刪除最後一個字元；空字串 `Sys.error(18)`。 |
+| `intValue()` | 解析字串為整數，支援負號，遇非數字提前停止。 |
+| `setInt(val)` | 清空後將整數（含負號）轉成字串寫入。 |
+| `setIntHelper(val)` | 以遞迴逐位取末位數字轉字元，供 `setInt` 使用。 |
+| `newLine()` | 回傳換行字元碼 128。 |
+| `backSpace()` | 回傳退格字元碼 129。 |
+| `doubleQuote()` | 回傳雙引號字元碼 34。 |
+
+### Sys
+
+| 函式 | 作用 |
+| --- | --- |
+| `init()` | 依序 `Memory`、`Math`、`Screen`、`Output`、`Keyboard` 初始化，呼叫 `Main.main()` 後停機。 |
+| `halt()` | 進入無窮迴圈，停止程式執行。 |
+| `wait(duration)` | 執行約 `duration` 次延遲迴圈，並在鍵盤出現中斷鍵（130/132）時提前返回；負值 `Sys.error(1)`。 |
+| `error(errorCode)` | 印出 `ERR<code>` 後呼叫 `halt()` 停機。 |
+
 ## 測試程式
 
 | 測試 | 類型 | 驗證方式 / 預期結果 |
