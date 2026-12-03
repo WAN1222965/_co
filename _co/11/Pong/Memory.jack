@@ -1,0 +1,77 @@
+// This file is part of www.nand2tetris.org
+// and the book "The Elements of Computing Systems"
+// by Nisan and Schocken, MIT Press.
+// File name: projects/12/Memory.jack
+/**
+ * This library provides two services: direct access to the computer's main
+ * memory (RAM), and allocation and recycling of memory blocks. The Hack RAM
+ * consists of 32,768 words, each holding a 16-bit binary number.
+ */ 
+class Memory {
+    static Array ram;
+    static Array heap;
+    static int freeList;
+
+    function void init() {
+        let ram = 0;
+        let heap = 2048;
+        let freeList = 2048;
+        let heap[0] = 0;      // next pointer
+        let heap[1] = 14334;  // length (16384 - 2048 - 2)
+        return;
+    }
+
+    function int peek(int address) {
+        return ram[address];
+    }
+
+    function void poke(int address, int value) {
+        let ram[address] = value;
+        return;
+    }
+
+    function int alloc(int size) {
+        var int curr, prev, next, blockSize, newBlock;
+        let prev = 0;
+        let curr = freeList;
+
+        while (~(curr = 0)) {
+            let blockSize = ram[curr + 1];
+            if (~(blockSize < (size + 2))) {
+                if (blockSize > (size + 4)) {
+                    // 分割區塊
+                    let newBlock = curr + size + 2;
+                    let ram[newBlock] = ram[curr];
+                    let ram[newBlock + 1] = blockSize - size - 2;
+                    let ram[curr + 1] = size;
+                    if (prev = 0) {
+                        let freeList = newBlock;
+                    } else {
+                        let ram[prev] = newBlock;
+                    }
+                } else {
+                    // 整塊分配
+                    if (prev = 0) {
+                        let freeList = ram[curr];
+                    } else {
+                        let ram[prev] = ram[curr];
+                    }
+                }
+                let ram[curr] = 0;
+                return curr + 2;
+            }
+            let prev = curr;
+            let curr = ram[curr];
+        }
+        do Sys.error(6); // Heap overflow
+        return 0;
+    }
+
+    function void deAlloc(Array o) {
+        var int segment;
+        let segment = o - 2;
+        let ram[segment] = freeList;
+        let freeList = segment;
+        return;
+    }
+}

@@ -2,41 +2,185 @@
 // and the book "The Elements of Computing Systems"
 // by Nisan and Schocken, MIT Press.
 // File name: projects/12/Screen.jack
-/**
- * A library of functions for displaying graphics on the screen.
- * The Hack physical screen consists of 512 rows (indexed 0..511, top to bottom)
- * of 256 pixels each (indexed 0..255, left to right). The top left pixel on 
- * the screen is indexed (0,0).
- */
+
 class Screen {
+    static boolean color;
+    static Array twoToThe;
+    static Array rowOffset;
+    static Array div16;
+    static int screenBase;
 
-    /** Initializes the Screen. */
     function void init() {
+        var int i, val, offset;
+        let color = true;
+        let screenBase = 16384;
+        
+        // 1. 預先計算 2 的次方遮罩
+        let twoToThe = Array.new(16);
+        let i = 0;
+        let val = 1;
+        while (i < 16) {
+            let twoToThe[i] = val;
+            let val = val + val;
+            let i = i + 1;
+        }
+
+        // 2. 預先計算 y * 32 查表 (0..255)，消除繪圖乘法
+        let rowOffset = Array.new(256);
+        let i = 0;
+        let offset = 0;
+        while (i < 256) {
+            let rowOffset[i] = offset;
+            let offset = offset + 32;
+            let i = i + 1;
+        }
+
+        // 3. 預先計算 x / 16 查表 (0..511)，消除繪圖除法
+        let div16 = Array.new(512);
+        let i = 0;
+        while (i < 512) {
+            let div16[i] = i / 16;
+            let i = i + 1;
+        }
+        return;
     }
 
-    /** Erases the entire screen. */
     function void clearScreen() {
+        var int i;
+        let i = 0;
+        while (i < 8192) {
+            do Memory.poke(screenBase + i, 0);
+            let i = i + 1;
+        }
+        return;
     }
 
-    /** Sets the current color, to be used for all subsequent drawXXX commands.
-     *  Black is represented by true, white by false. */
     function void setColor(boolean b) {
+        let color = b;
+        return;
     }
 
-    /** Draws the (x,y) pixel, using the current color. */
     function void drawPixel(int x, int y) {
+        var int address, mask, value;
+        if ((x < 0) | (x > 511) | (y < 0) | (y > 255)) {
+            do Sys.error(7);
+        }
+        // 直接查表取得記憶體位址，零乘除法運算
+        let address = screenBase + rowOffset[y] + div16[x];
+        let mask = twoToThe[x & 15];
+        let value = Memory.peek(address);
+        if (color) {
+            let value = value | mask;
+        } else {
+            let value = value & (~mask);
+        }
+        do Memory.poke(address, value);
+        return;
     }
 
-    /** Draws a line from pixel (x1,y1) to pixel (x2,y2), using the current color. */
     function void drawLine(int x1, int y1, int x2, int y2) {
+        var int dx, dy, a, b, diff, temp;
+        if ((x1 < 0) | (x1 > 511) | (y1 < 0) | (y1 > 255) |
+            (x2 < 0) | (x2 > 511) | (y2 < 0) | (y2 > 255)) {
+            do Sys.error(8);
+        }
+        if (x1 > x2) {
+            let temp = x1; let x1 = x2; let x2 = temp;
+            let temp = y1; let y1 = y2; let y2 = temp;
+        }
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+
+        if (dy = 0) {
+            do Screen.drawHorizontalLine(x1, x2, y1);
+            return;
+        }
+        if (dx = 0) {
+            if (y1 > y2) { let temp = y1; let y1 = y2; let y2 = temp; }
+            while (~(y1 > y2)) {
+                do Screen.drawPixel(x1, y1);
+                let y1 = y1 + 1;
+            }
+            return;
+        }
+
+        let a = 0;
+        let b = 0;
+        let diff = 0;
+        if (dy > 0) {
+            while (~(a > dx) & ~(b > dy)) {
+                do Screen.drawPixel(x1 + a, y1 + b);
+                if (diff < 0) {
+                    let a = a + 1;
+                    let diff = diff + dy;
+                } else {
+                    let b = b + 1;
+                    let diff = diff - dx;
+                }
+            }
+        } else {
+            let dy = -dy;
+            while (~(a > dx) & ~(b > dy)) {
+                do Screen.drawPixel(x1 + a, y1 - b);
+                if (diff < 0) {
+                    let a = a + 1;
+                    let diff = diff + dy;
+                } else {
+                    let b = b + 1;
+                    let diff = diff - dx;
+                }
+            }
+        }
+        return;
     }
 
-    /** Draws a filled rectangle whose top left corner is (x1, y1)
-     *  and bottom right corner is (x2,y2), using the current color. */
+    function void drawHorizontalLine(int x1, int x2, int y) {
+        var int addr, fullWord, rowBase;
+        if (color) {
+            let fullWord = -1;
+        } else {
+            let fullWord = 0;
+        }
+        let rowBase = screenBase + rowOffset[y];
+
+        while (~(x1 > x2)) {
+            if (((x1 & 15) = 0) & ((x1 + 15) < x2)) {
+                let addr = rowBase + div16[x1];
+                do Memory.poke(addr, fullWord);
+                let x1 = x1 + 16;
+            } else {
+                do Screen.drawPixel(x1, y);
+                let x1 = x1 + 1;
+            }
+        }
+        return;
+    }
+
     function void drawRectangle(int x1, int y1, int x2, int y2) {
+        if ((x1 < 0) | (x2 > 511) | (y1 < 0) | (y2 > 255) | (x1 > x2) | (y1 > y2)) {
+            do Sys.error(9);
+        }
+        while (~(y1 > y2)) {
+            do Screen.drawHorizontalLine(x1, x2, y1);
+            let y1 = y1 + 1;
+        }
+        return;
     }
 
-    /** Draws a filled circle of radius r<=181 around (x,y), using the current color. */
     function void drawCircle(int x, int y, int r) {
+        var int dy, dx;
+        if ((x < 0) | (x > 511) | (y < 0) | (y > 255)) {
+            do Sys.error(12);
+        }
+        if ((r < 0) | (r > 181)) {
+            do Sys.error(13);
+        }
+        let dy = -r;
+        while (~(dy > r)) {
+            let dx = Math.sqrt((r * r) - (dy * dy));
+            do Screen.drawHorizontalLine(x - dx, x + dx, y + dy);
+            let dy = dy + 1;
+        }
+        return;
     }
 }

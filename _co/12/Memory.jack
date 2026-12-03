@@ -8,26 +8,70 @@
  * consists of 32,768 words, each holding a 16-bit binary number.
  */ 
 class Memory {
+    static Array ram;
+    static Array heap;
+    static int freeList;
 
-    /** Initializes the class. */
     function void init() {
+        let ram = 0;
+        let heap = 2048;
+        let freeList = 2048;
+        let heap[0] = 0;      // next pointer
+        let heap[1] = 14334;  // length (16384 - 2048 - 2)
+        return;
     }
 
-    /** Returns the RAM value at the given address. */
     function int peek(int address) {
+        return ram[address];
     }
 
-    /** Sets the RAM value at the given address to the given value. */
     function void poke(int address, int value) {
+        let ram[address] = value;
+        return;
     }
 
-    /** Finds an available RAM block of the given size and returns
-     *  a reference to its base address. */
     function int alloc(int size) {
+        var int curr, prev, next, blockSize, newBlock;
+        let prev = 0;
+        let curr = freeList;
+
+        while (~(curr = 0)) {
+            let blockSize = ram[curr + 1];
+            if (~(blockSize < (size + 2))) {
+                if (blockSize > (size + 4)) {
+                    // 分割區塊
+                    let newBlock = curr + size + 2;
+                    let ram[newBlock] = ram[curr];
+                    let ram[newBlock + 1] = blockSize - size - 2;
+                    let ram[curr + 1] = size;
+                    if (prev = 0) {
+                        let freeList = newBlock;
+                    } else {
+                        let ram[prev] = newBlock;
+                    }
+                } else {
+                    // 整塊分配
+                    if (prev = 0) {
+                        let freeList = ram[curr];
+                    } else {
+                        let ram[prev] = ram[curr];
+                    }
+                }
+                let ram[curr] = 0;
+                return curr + 2;
+            }
+            let prev = curr;
+            let curr = ram[curr];
+        }
+        do Sys.error(6); // Heap overflow
+        return 0;
     }
 
-    /** De-allocates the given object (cast as an array) by making
-     *  it available for future allocations. */
     function void deAlloc(Array o) {
-    }    
+        var int segment;
+        let segment = o - 2;
+        let ram[segment] = freeList;
+        let freeList = segment;
+        return;
+    }
 }
